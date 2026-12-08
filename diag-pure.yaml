@@ -1,0 +1,14 @@
+metadata:
+  format: Lava-Test Test Definition 1.0
+  name: diag-pure
+  description: >
+    Pure oe-core core-image-weston: run weston with and without the delay-ready helper on the connected
+    outputs (see diag-pure.sh).
+
+params:
+  FILES: pure-oe-files
+
+run:
+  steps:
+    - sh ./diag-pure.sh "$FILES"
+    - lava-test-case diag-pure-done --result pass
