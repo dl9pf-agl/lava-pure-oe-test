@@ -1,0 +1,13 @@
+metadata:
+  format: Lava-Test Test Definition 1.0
+  name: diag-hotplug
+  description: >
+    Runtime hotplug of a second monitor with stock weston and with the delay-ready helper (see diag-hotplug.sh).
+
+params:
+  FILES: pure-oe-files
+
+run:
+  steps:
+    - sh ./diag-hotplug.sh "$FILES"
+    - lava-test-case diag-hotplug-done --result pass
