@@ -31,8 +31,21 @@ echo "kernel: $(uname -r)"
 echo "weston: $(weston --version 2>&1 | head -n 1)"
 for c in /sys/class/drm/card*-*; do [ -e "$c/status" ] && echo "connector ${c##*/}: $(cat "$c/status") enabled=$(cat "$c/enabled" 2>/dev/null)"; done
 [ -e "$C/status" ] || { echo "no $C: wrong setup"; exit 0; }
-udevadm monitor --kernel --subsystem-match=drm --property > /tmp/udev.out 2>&1 &
+# The kernel sends no HOTPLUG=1 event for a connector forced through sysfs, and weston only reacts to HOTPLUG=1. So a udev rule
+# adds that property to a "change" event of card0, and the test triggers such an event after every plug and unplug: for weston
+# this is the event a real monitor would produce.
+mkdir -p /etc/udev/rules.d
+echo 'ACTION=="change", SUBSYSTEM=="drm", KERNEL=="card0", ENV{HOTPLUG}="1"' > /etc/udev/rules.d/99-hotplug-test.rules
+udevadm control --reload
+udevadm monitor --udev --subsystem-match=drm --property > /tmp/udev.out 2>&1 &
 : > /tmp/hot.lines
+
+# plugstate <on|off>: force the connector, send the change event, give udev a moment
+plugstate() {
+	echo "$1" > $C/status
+	udevadm trigger --action=change --subsystem-match=drm --sysname-match=card0
+	udevadm settle
+}
 
 # step <label>: record alive/ABORT of the weston started by run_one and the outputs enabled so far
 alive() { if kill -0 "$pid" 2>/dev/null; then echo alive; else echo ABORT; fi; }
@@ -51,13 +64,13 @@ run_one() {
 	fi
 	pid=$!
 	sleep 8;  s0=$(alive); o0=$(outs)
-	echo on > $C/status;  sleep 10; s1=$(alive); o1=$(outs)
-	echo off > $C/status; sleep 5;  s2=$(alive)
-	echo on > $C/status;  sleep 8;  s3=$(alive); o3=$(outs)
+	plugstate on;  sleep 10; st1=$(cat $C/status); s1=$(alive); o1=$(outs)
+	plugstate off; sleep 5;  st2=$(cat $C/status);  s2=$(alive)
+	plugstate on;  sleep 8;  st3=$(cat $C/status);  s3=$(alive); o3=$(outs)
 	kill "$pid" 2>/dev/null; sleep 2; kill -9 "$pid" 2>/dev/null; sleep 1
 	ass=$(grep -h -o 'kms.c:[0-9]*: atomic_flip_handler: Assertion[^'"'"']*' /tmp/w.out | head -n 1)
 	hp=$(grep -c 'HOTPLUG=1' /tmp/udev.out)
-	echo "RESULT $shell $case_ start=${s0} (${o0}) plug=${s1} (${o1}) unplug=${s2} replug=${s3} (${o3}) hotplug-events=$hp $ass"
+	echo "RESULT $shell $case_ start=${s0} (${o0}) plug=${s1} (${o1}) unplug=${s2} replug=${s3} (${o3}) hotplug-events=$hp connector: ${st1}/${st2}/${st3} $ass"
 	echo "RESULT $shell $case_ $( [ "$s0$s1$s2$s3" = alivealivealivealive ] && echo alive || echo ABORT )" >> /tmp/hot.lines
 	if echo "$s0$s1$s2$s3" | grep -q ABORT && [ -z "$ass" ] && [ ! -e /tmp/shown ]; then
 		touch /tmp/shown
